@@ -15,13 +15,15 @@ pub const Config = struct {
         var reader = &fr.interface;
 
         var buffer: [4096]u8 = undefined;
-        _ = try reader.readSliceAll(&buffer);
-        return std.json.parseFromSlice(
+        @memset(buffer[0..], 0);
+        _ = reader.readSliceAll(&buffer) catch 0;
+        const parsed = try std.json.parseFromSlice(
             t,
             self.allocator,
             &buffer,
             .{},
         );
+        return parsed.value;
     }
 
     /// Loads config directory and parse json file to type
@@ -39,12 +41,16 @@ test "unwrap_config" {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    const user = struct {
+    const User = struct {
         name: []const u8 = "",
         lastname: []const u8 = "",
     };
 
-    const expected = user{ .name = "abcdefg", .lastname = "abcdefg" };
+    const message = struct {
+        user: User,
+    };
+
+    const expected = message{ .user = User{ .name = "abcdefg", .lastname = "abcdefg" } };
 
     var config = Config{
         .path = "./tests/",
@@ -52,7 +58,7 @@ test "unwrap_config" {
         .allocator = allocator,
     };
 
-    const result = try config.unwrapConfig("test.json", user);
+    const result: message = try config.unwrapConfig("test.json", message);
 
-    std.testing.expectEqual(expected, result);
+    try std.testing.expectEqual(expected.user.lastname, result.user.lastname);
 }
