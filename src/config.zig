@@ -2,37 +2,19 @@ const std = @import("std");
 
 pub const Config = struct {
     /// Path to config directory
-    path: std.Io.Dir.path,
+    path: []const u8,
     allocator: std.mem.Allocator,
     io: std.Io,
-    read_buffer_len: u64 = 1024,
-    comptime options_type: type = undefined,
-
-    /// Opens directory, loads file and parse to `options_type`
-    fn loadJsonConfig(self: Config, dir: std.Io.Dir, file_name: []const u8) !self.options_type {
-        var read_buffer: [self.read_buffer_len]u8 = undefined;
-        const file = try dir.openFile(self.io, file_name, .{});
-        const fr = file.reader(self.io, &read_buffer);
-        var reader = &fr.interface;
-
-        var buffer: [self.read_buffer_len]u8 = undefined;
-        _ = try reader.readSliceAll(&buffer);
-        return std.json.parseFromSlice(
-            self.options_type,
-            self.allocator,
-            &buffer,
-            .{},
-        );
-    }
 
     /// Opens custom directory, loads file and parse to custom type
     pub fn loadJsonConfigWithType(self: Config, dir: std.Io.Dir, file_name: []const u8, comptime t: anytype) !t {
-        var read_buffer: [self.read_buffer_len]u8 = undefined;
         const file = try dir.openFile(self.io, file_name, .{});
-        const fr = file.reader(self.io, &read_buffer);
+        defer file.close(self.io);
+        var read_buffer: [4096]u8 = undefined;
+        var fr = file.reader(self.io, &read_buffer);
         var reader = &fr.interface;
 
-        var buffer: [self.read_buffer_len]u8 = undefined;
+        var buffer: [4096]u8 = undefined;
         _ = try reader.readSliceAll(&buffer);
         return std.json.parseFromSlice(
             t,
@@ -42,15 +24,9 @@ pub const Config = struct {
         );
     }
 
-    /// Loads config directory and parse json file to `options_type`
-    pub fn unwrapConfig(self: Config, file_name: []const u8) !self.options_type {
-        const _d = std.Io.Dir.cwd().openDir(self.io, ".", .{});
-        return self.loadJsonConfig(_d, file_name);
-    }
-
-    /// Loads config directory and parse json file to custom type
-    pub fn unwrapConfigWithType(self: Config, file_name: []const u8, comptime t: anytype) !t {
-        const _d = std.Io.Dir.cwd().openDir(self.io, ".", .{});
+    /// Loads config directory and parse json file to type
+    pub fn unwrapConfig(self: Config, file_name: []const u8, comptime t: anytype) !t {
+        const _d = try std.Io.Dir.cwd().openDir(self.io, self.path, .{});
         return self.loadJsonConfigWithType(_d, file_name, t);
     }
 
@@ -58,3 +34,25 @@ pub const Config = struct {
         return dir.iterate();
     }
 };
+
+test "unwrap_config" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+
+    const user = struct {
+        name: []const u8 = "",
+        lastname: []const u8 = "",
+    };
+
+    const expected = user{ .name = "abcdefg", .lastname = "abcdefg" };
+
+    var config = Config{
+        .path = "./tests/",
+        .io = io,
+        .allocator = allocator,
+    };
+
+    const result = try config.unwrapConfig("test.json", user);
+
+    std.testing.expectEqual(expected, result);
+}
