@@ -7,7 +7,7 @@ pub const Config = struct {
     io: std.Io,
 
     /// Opens custom directory, loads file and parse to custom type
-    pub fn loadJsonConfigWithType(self: Config, dir: std.Io.Dir, file_name: []const u8, comptime t: anytype) !t {
+    pub fn loadJsonConfigWithType(self: Config, dir: std.Io.Dir, file_name: []const u8, comptime t: anytype) !std.json.Parsed(t) {
         const file = try dir.openFile(self.io, file_name, .{});
         defer file.close(self.io);
         var read_buffer: [4096]u8 = undefined;
@@ -15,6 +15,7 @@ pub const Config = struct {
         const reader = &fr.interface;
 
         var json_reader = std.json.Reader.init(self.allocator, reader);
+        defer json_reader.deinit();
 
         const parsed = try std.json.parseFromTokenSource(
             t,
@@ -22,12 +23,13 @@ pub const Config = struct {
             &json_reader,
             .{},
         );
-        return parsed.value;
+        return parsed;
     }
 
     /// Loads config directory and parse json file to type
-    pub fn unwrapConfig(self: Config, file_name: []const u8, comptime t: anytype) !t {
+    pub fn unwrapConfig(self: Config, file_name: []const u8, comptime t: anytype) !std.json.Parsed(t) {
         const _d = try std.Io.Dir.cwd().openDir(self.io, self.path, .{});
+        defer _d.close(self.io);
         return self.loadJsonConfigWithType(_d, file_name, t);
     }
 
@@ -39,8 +41,6 @@ pub const Config = struct {
 test "unwrap_config" {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
-    var writer: std.Io.Writer.Allocating = .init(allocator);
-    defer writer.deinit();
 
     const User = struct {
         name: []const u8 = "",
@@ -59,10 +59,9 @@ test "unwrap_config" {
         .allocator = allocator,
     };
 
-    try std.json.Stringify.value(expected, .{}, &writer.writer);
-    std.log.err("{s}", .{writer.written()});
+    const result = try config.unwrapConfig("test.json", message);
+    defer result.deinit();
+    const result_value = result.value;
 
-    const result: message = try config.unwrapConfig("test.json", message);
-
-    try std.testing.expectEqualStrings(expected.user.lastname, result.user.lastname);
+    try std.testing.expectEqualStrings(expected.user.lastname, result_value.user.lastname);
 }
