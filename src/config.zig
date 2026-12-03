@@ -12,15 +12,14 @@ pub const Config = struct {
         defer file.close(self.io);
         var read_buffer: [4096]u8 = undefined;
         var fr = file.reader(self.io, &read_buffer);
-        var reader = &fr.interface;
+        const reader = &fr.interface;
 
-        var buffer: [4096]u8 = undefined;
-        @memset(buffer[0..], 0);
-        _ = reader.readSliceAll(&buffer) catch 0;
-        const parsed = try std.json.parseFromSlice(
+        var json_reader = std.json.Reader.init(self.allocator, reader);
+
+        const parsed = try std.json.parseFromTokenSource(
             t,
             self.allocator,
-            &buffer,
+            &json_reader,
             .{},
         );
         return parsed.value;
@@ -40,6 +39,8 @@ pub const Config = struct {
 test "unwrap_config" {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
+    var writer: std.Io.Writer.Allocating = .init(allocator);
+    defer writer.deinit();
 
     const User = struct {
         name: []const u8 = "",
@@ -58,7 +59,10 @@ test "unwrap_config" {
         .allocator = allocator,
     };
 
+    try std.json.Stringify.value(expected, .{}, &writer.writer);
+    std.log.err("{s}", .{writer.written()});
+
     const result: message = try config.unwrapConfig("test.json", message);
 
-    try std.testing.expectEqual(expected.user.lastname, result.user.lastname);
+    try std.testing.expectEqualStrings(expected.user.lastname, result.user.lastname);
 }
